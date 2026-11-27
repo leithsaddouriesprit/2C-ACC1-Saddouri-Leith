@@ -8,20 +8,55 @@ pipeline {
 
     options {
         skipDefaultCheckout(true)
+        disableConcurrentBuilds()
     }
 
     stages {
         stage('Checkout') {
             steps {
-                git branch: 'main',
-                    credentialsId: 'github-credentials',
-                    url: 'https://github.com/leithsaddouriesprit/2C-ACC1-Saddouri-Leith.git'
+                checkout scm
             }
         }
 
-        stage('Compile') {
+        stage('Build') {
             steps {
-                sh 'mvn compile'
+                sh 'mvn -B clean compile'
+            }
+        }
+
+        stage('Tests') {
+            steps {
+                sh 'mvn -B test'
+            }
+        }
+
+        stage('SonarQube') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh '''
+                        export SONAR_TOKEN="$SONAR_AUTH_TOKEN"
+
+                        mvn -B sonar:sonar \
+                          -Dsonar.projectKey=2C-ACC1-Saddouri-Leith \
+                          -Dsonar.projectVersion=0
+                    '''
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                sh 'mvn -B package'
+                archiveArtifacts artifacts: 'target/*.jar',
+                    fingerprint: true
             }
         }
     }

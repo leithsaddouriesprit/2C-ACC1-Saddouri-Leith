@@ -10,7 +10,8 @@ pipeline {
         skipDefaultCheckout(true)
     }
 
-            stage('Checkout') {
+    stages {
+        stage('Checkout') {
             steps {
                 git branch: 'main',
                     credentialsId: 'github-credentials',

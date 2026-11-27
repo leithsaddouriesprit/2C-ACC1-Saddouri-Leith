@@ -10,10 +10,10 @@ pipeline {
         skipDefaultCheckout(true)
     }
 
-    stages {
-        stage('Checkout') {
+            stage('Checkout') {
             steps {
                 git branch: 'main',
+                    credentialsId: 'github-credentials',
                     url: 'https://github.com/leithsaddouriesprit/2C-ACC1-Saddouri-Leith.git'
             }
         }

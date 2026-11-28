@@ -7,25 +7,25 @@
     <button class="btn btn-primary" (click)="openAdd()">+ Ajouter</button>
   </div>
 
-  @if (showForm()) {
+  @if (form.visible()) {
     <div class="form-card">
-      <h3 class="form-title">{{ editMode() ? 'Modifier' : 'Nouveau' }} Projet Détaillé</h3>
+      <h3 class="form-title">{{ form.enEdition() ? 'Modifier' : 'Nouveau' }} Projet Détaillé</h3>
       <div class="form-grid">
         <div class="form-group" style="grid-column: 1 / -1">
           <label for="projet-detaille-description">Description</label>
-          <input id="projet-detaille-description" type="text" [value]="current().description" (input)="update('description', $any($event.target).value)" placeholder="Description du projet" />
+          <input id="projet-detaille-description" type="text" [value]="form.courant().description" (input)="form.modifier('description', $any($event.target).value)" placeholder="Description du projet" />
         </div>
         <div class="form-group">
           <label for="projet-detaille-technologie">Technologie</label>
-          <input id="projet-detaille-technologie" type="text" [value]="current().technologie" (input)="update('technologie', $any($event.target).value)" placeholder="Ex: Java, Docker, K8s..." />
+          <input id="projet-detaille-technologie" type="text" [value]="form.courant().technologie" (input)="form.modifier('technologie', $any($event.target).value)" placeholder="Ex: Java, Docker, K8s..." />
         </div>
         <div class="form-group">
           <label for="projet-detaille-cout-provisoire">Coût Provisoire (DT)</label>
-          <input id="projet-detaille-cout-provisoire" type="number" [value]="current().coutProvisoire" (input)="update('coutProvisoire', +$any($event.target).value)" placeholder="0.00" />
+          <input id="projet-detaille-cout-provisoire" type="number" [value]="form.courant().coutProvisoire" (input)="form.modifier('coutProvisoire', +$any($event.target).value)" placeholder="0.00" />
         </div>
         <div class="form-group">
           <label for="projet-detaille-date-debut">Date de début</label>
-          <input id="projet-detaille-date-debut" type="date" [value]="current().dateDebut" (input)="update('dateDebut', $any($event.target).value)" />
+          <input id="projet-detaille-date-debut" type="date" [value]="form.courant().dateDebut" (input)="form.modifier('dateDebut', $any($event.target).value)" />
         </div>
         <div class="form-group">
           <label for="projet-detaille-projet">Projet</label>
@@ -39,12 +39,12 @@
           </select>
         </div>
       </div>
-      @if (erreur()) {
-        <p class="form-error" role="alert">{{ erreur() }}</p>
+      @if (form.erreur()) {
+        <p class="form-error" role="alert">{{ form.erreur() }}</p>
       }
       <div class="form-actions">
-        <button class="btn btn-primary" (click)="save()">{{ editMode() ? 'Mettre à jour' : 'Enregistrer' }}</button>
-        <button class="btn btn-secondary" (click)="cancel()">Annuler</button>
+        <button class="btn btn-primary" (click)="save()">{{ form.enEdition() ? 'Mettre à jour' : 'Enregistrer' }}</button>
+        <button class="btn btn-secondary" (click)="form.fermer()">Annuler</button>
       </div>
     </div>
   }

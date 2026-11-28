@@ -2,7 +2,7 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { EntrepriseService } from '../../services/entreprise.service';
 import { Entreprise } from '../../models/entreprise.model';
-import { messageErreur } from '../../utils/message-erreur';
+import { FormulaireCrud, supprimerApresConfirmation } from '../../utils/formulaire-crud';
 
 @Component({
   selector: 'app-entreprises',
@@ -14,11 +14,8 @@ export class EntreprisesComponent implements OnInit {
   private readonly service = inject(EntrepriseService);
 
   entreprises = signal<Entreprise[]>([]);
-  showForm = signal(false);
-  editMode = signal(false);
-  current = signal<Entreprise>({ nom: '', adresse: '' });
-  /** Message d'échec d'enregistrement affiché dans le formulaire (null : aucun). */
-  erreur = signal<string | null>(null);
+  /** État du formulaire (affichage, mode, saisie, message d'erreur). */
+  readonly form = new FormulaireCrud<Entreprise>(() => ({ nom: '', adresse: '' }));
 
   ngOnInit() { this.load(); }
 
@@ -26,43 +23,19 @@ export class EntreprisesComponent implements OnInit {
     this.service.getAll().subscribe(data => this.entreprises.set(data));
   }
 
-  openAdd() {
-    this.current.set({ nom: '', adresse: '' });
-    this.editMode.set(false);
-    this.erreur.set(null);
-    this.showForm.set(true);
-  }
+  openAdd() { this.form.ouvrirAjout(); }
 
-  edit(e: Entreprise) {
-    this.current.set({ ...e });
-    this.editMode.set(true);
-    this.erreur.set(null);
-    this.showForm.set(true);
-  }
+  edit(e: Entreprise) { this.form.ouvrirEdition(e); }
 
   save() {
-    this.erreur.set(null); // nouvelle tentative : l'ancien message disparaît
-    const obs = this.editMode()
-      ? this.service.update(this.current())
-      : this.service.add(this.current());
-    obs.subscribe({
-      next: () => { this.load(); this.cancel(); },
-      // Échec : formulaire et saisie conservés, liste non rechargée, message affiché.
-      error: (err: unknown) => this.erreur.set(messageErreur(err)),
-    });
+    const entreprise = this.form.courant();
+    this.form.enregistrer(
+      enEdition => enEdition ? this.service.update(entreprise) : this.service.add(entreprise),
+      () => this.load(),
+    );
   }
 
   delete(id: number) {
-    if (confirm('Supprimer cette entreprise ?'))
-      this.service.delete(id).subscribe(() => this.load());
-  }
-
-  cancel() {
-    this.showForm.set(false);
-    this.erreur.set(null);
-  }
-
-  update(field: keyof Entreprise, value: string) {
-    this.current.update(c => ({ ...c, [field]: value }));
+    supprimerApresConfirmation('Supprimer cette entreprise ?', () => this.service.delete(id), () => this.load());
   }
 }

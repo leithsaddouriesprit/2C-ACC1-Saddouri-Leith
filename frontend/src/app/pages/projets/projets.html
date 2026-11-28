@@ -7,21 +7,21 @@
     <button class="btn btn-primary" (click)="openAdd()">+ Ajouter</button>
   </div>
 
-  @if (showForm()) {
+  @if (form.visible()) {
     <div class="form-card">
-      <h3 class="form-title">{{ editMode() ? 'Modifier' : 'Nouveau' }} Projet</h3>
+      <h3 class="form-title">{{ form.enEdition() ? 'Modifier' : 'Nouveau' }} Projet</h3>
       <div class="form-grid">
         <div class="form-group" style="grid-column: 1 / -1">
           <label for="projet-sujet">Sujet</label>
-          <input id="projet-sujet" type="text" [value]="current().sujet" (input)="update('sujet', $any($event.target).value)" placeholder="Sujet du projet" />
+          <input id="projet-sujet" type="text" [value]="form.courant().sujet" (input)="form.modifier('sujet', $any($event.target).value)" placeholder="Sujet du projet" />
         </div>
       </div>
-      @if (erreur()) {
-        <p class="form-error" role="alert">{{ erreur() }}</p>
+      @if (form.erreur()) {
+        <p class="form-error" role="alert">{{ form.erreur() }}</p>
       }
       <div class="form-actions">
-        <button class="btn btn-primary" (click)="save()">{{ editMode() ? 'Mettre à jour' : 'Enregistrer' }}</button>
-        <button class="btn btn-secondary" (click)="cancel()">Annuler</button>
+        <button class="btn btn-primary" (click)="save()">{{ form.enEdition() ? 'Mettre à jour' : 'Enregistrer' }}</button>
+        <button class="btn btn-secondary" (click)="form.fermer()">Annuler</button>
       </div>
     </div>
   }

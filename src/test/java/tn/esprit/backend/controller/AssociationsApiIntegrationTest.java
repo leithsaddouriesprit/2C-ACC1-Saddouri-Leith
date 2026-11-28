@@ -225,4 +225,115 @@ class AssociationsApiIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("Equipe introuvable : id=999999"));
     }
+
+    // --- Entreprise et Projet (S4684) : seuls les champs métier sont modifiables ----------------
+
+    @Test
+    @DisplayName("Entreprise : la modification change nom et adresse, sans toucher aux équipes, même si le client envoie \"equipes\"")
+    void entreprise_modificationConserveLesEquipes() throws Exception {
+        long esprit = creerEntreprise("Esprit");
+        long equipeId = idDe(json(post("/equipe/add"),
+                "{\"nom\":\"Alpha\",\"specialite\":\"DevOps\",\"entreprise\":{\"id\":" + esprit + "}}"));
+        viderCache();
+
+        mockMvc.perform(json(put("/entreprise/update"),
+                        "{\"id\":" + esprit + ",\"nom\":\"Esprit Ghazala\",\"adresse\":\"Ariana\",\"equipes\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(esprit))
+                .andExpect(jsonPath("$.nom").value("Esprit Ghazala"))
+                .andExpect(jsonPath("$.adresse").value("Ariana"))
+                .andExpect(jsonPath("$.equipes").doesNotExist());
+        viderCache();
+
+        assertThat(relireEquipe(equipeId).getEntreprise().getId()).isEqualTo(esprit);
+        mockMvc.perform(get("/equipe/by-entreprise/" + esprit))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(equipeId))
+                .andExpect(jsonPath("$[0].entreprise.nom").value("Esprit Ghazala"));
+    }
+
+    @Test
+    @DisplayName("Entreprise : un id envoyé à la création est ignoré, l'entreprise existante n'est pas écrasée")
+    void entreprise_creationIgnoreLId() throws Exception {
+        long esprit = creerEntreprise("Esprit");
+        viderCache();
+
+        long nouvelle = idDe(json(post("/entreprise/add"),
+                "{\"id\":" + esprit + ",\"nom\":\"Sofrecom\",\"adresse\":\"Lac 2\"}"));
+        viderCache();
+
+        assertThat(nouvelle).isNotEqualTo(esprit);
+        mockMvc.perform(get("/entreprise/get/" + esprit)).andExpect(jsonPath("$.nom").value("Esprit"));
+        mockMvc.perform(get("/entreprise/get/" + nouvelle)).andExpect(jsonPath("$.nom").value("Sofrecom"));
+    }
+
+    @Test
+    @DisplayName("Entreprise : modifier une entreprise inconnue répond 404 et ne crée rien")
+    void entreprise_modificationInconnue() throws Exception {
+        String avant = mockMvc.perform(get("/entreprise/all")).andReturn().getResponse().getContentAsString();
+
+        mockMvc.perform(json(put("/entreprise/update"), "{\"id\":999999,\"nom\":\"X\",\"adresse\":\"Y\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Entreprise introuvable : id=999999"));
+        viderCache();
+
+        assertThat(mockMvc.perform(get("/entreprise/all")).andReturn().getResponse().getContentAsString())
+                .isEqualTo(avant);
+    }
+
+    @Test
+    @DisplayName("Projet : la modification change le sujet, sans toucher aux équipes ni aux détails, même si le client les envoie")
+    void projet_modificationConserveLesAssociations() throws Exception {
+        long projetId = creerProjet("Pipeline CI/CD");
+        long equipeId = idDe(json(post("/equipe/add"), "{\"nom\":\"Alpha\",\"specialite\":\"DevOps\"}"));
+        viderCache();
+        mockMvc.perform(put("/equipe/assign-projet/" + equipeId + "/" + projetId)).andExpect(status().isOk());
+        long detailId = idDe(json(post("/projet-detaille/add"), """
+                {"description":"Jenkins","technologie":"Jenkins","coutProvisoire":1500.5,
+                 "dateDebut":"2026-01-15","projet":{"id":%d}}""".formatted(projetId)));
+        viderCache();
+
+        mockMvc.perform(json(put("/projet/update"),
+                        "{\"id\":" + projetId + ",\"sujet\":\"Supervision\",\"equipes\":[],\"projetsDetailles\":[]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(projetId))
+                .andExpect(jsonPath("$.sujet").value("Supervision"))
+                .andExpect(jsonPath("$.equipes").doesNotExist())
+                .andExpect(jsonPath("$.projetsDetailles").doesNotExist());
+        viderCache();
+
+        assertThat(relireEquipe(equipeId).getProjets()).extracting(Projet::getId).containsExactly(projetId);
+        mockMvc.perform(get("/projet-detaille/by-projet/" + projetId))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(detailId))
+                .andExpect(jsonPath("$[0].projet.sujet").value("Supervision"));
+    }
+
+    @Test
+    @DisplayName("Projet : un id envoyé à la création est ignoré, le projet existant n'est pas écrasé")
+    void projet_creationIgnoreLId() throws Exception {
+        long existant = creerProjet("Pipeline CI/CD");
+        viderCache();
+
+        long nouveau = idDe(json(post("/projet/add"), "{\"id\":" + existant + ",\"sujet\":\"Supervision\"}"));
+        viderCache();
+
+        assertThat(nouveau).isNotEqualTo(existant);
+        mockMvc.perform(get("/projet/get/" + existant)).andExpect(jsonPath("$.sujet").value("Pipeline CI/CD"));
+        mockMvc.perform(get("/projet/get/" + nouveau)).andExpect(jsonPath("$.sujet").value("Supervision"));
+    }
+
+    @Test
+    @DisplayName("Projet : modifier un projet inconnu répond 404 et ne crée rien")
+    void projet_modificationInconnue() throws Exception {
+        String avant = mockMvc.perform(get("/projet/all")).andReturn().getResponse().getContentAsString();
+
+        mockMvc.perform(json(put("/projet/update"), "{\"id\":999999,\"sujet\":\"X\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Projet introuvable : id=999999"));
+        viderCache();
+
+        assertThat(mockMvc.perform(get("/projet/all")).andReturn().getResponse().getContentAsString())
+                .isEqualTo(avant);
+    }
 }

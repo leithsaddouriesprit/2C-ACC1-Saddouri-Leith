@@ -8,7 +8,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tn.esprit.backend.dto.EntrepriseRequest;
 import tn.esprit.backend.entity.Entreprise;
+import tn.esprit.backend.exception.RessourceIntrouvableException;
 import tn.esprit.backend.service.IEntrepriseService;
 
 import java.util.List;
@@ -64,11 +66,26 @@ class EntrepriseControllerTest {
                 // La collection equipes est annotée @JsonIgnore : elle ne doit pas sortir.
                 .andExpect(jsonPath("$.equipes").doesNotExist());
 
-        ArgumentCaptor<Entreprise> captor = ArgumentCaptor.forClass(Entreprise.class);
+        ArgumentCaptor<EntrepriseRequest> captor = ArgumentCaptor.forClass(EntrepriseRequest.class);
         verify(entrepriseService).addEntreprise(captor.capture());
-        assertThat(captor.getValue().getId()).isNull();
-        assertThat(captor.getValue().getNom()).isEqualTo("Esprit");
-        assertThat(captor.getValue().getAdresse()).isEqualTo("Tunis");
+        assertThat(captor.getValue()).isEqualTo(new EntrepriseRequest(null, "Esprit", "Tunis"));
+    }
+
+    @Test
+    @DisplayName("POST /entreprise/add : seuls id, nom et adresse sont lus, une clé \"equipes\" est ignorée")
+    void add_ignoresUnauthorizedFields() throws Exception {
+        when(entrepriseService.addEntreprise(any())).thenReturn(entreprise(1L, "Esprit", "Tunis"));
+
+        mockMvc.perform(post("/entreprise/add")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"nom":"Esprit","adresse":"Tunis","equipes":[{"id":5},{"id":6}]}"""))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<EntrepriseRequest> captor = ArgumentCaptor.forClass(EntrepriseRequest.class);
+        verify(entrepriseService).addEntreprise(captor.capture());
+        // EntrepriseRequest n'a aucun champ "equipes" : la liste envoyée n'arrive jamais au service.
+        assertThat(captor.getValue()).isEqualTo(new EntrepriseRequest(null, "Esprit", "Tunis"));
     }
 
     @Test
@@ -81,12 +98,28 @@ class EntrepriseControllerTest {
                         .content("""
                                 {"id":1,"nom":"Esprit Ghazala","adresse":"Ariana"}"""))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.nom").value("Esprit Ghazala"));
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.nom").value("Esprit Ghazala"))
+                .andExpect(jsonPath("$.adresse").value("Ariana"))
+                .andExpect(jsonPath("$.equipes").doesNotExist());
 
-        ArgumentCaptor<Entreprise> captor = ArgumentCaptor.forClass(Entreprise.class);
+        ArgumentCaptor<EntrepriseRequest> captor = ArgumentCaptor.forClass(EntrepriseRequest.class);
         verify(entrepriseService).updateEntreprise(captor.capture());
-        assertThat(captor.getValue().getId()).isEqualTo(1L);
-        assertThat(captor.getValue().getAdresse()).isEqualTo("Ariana");
+        assertThat(captor.getValue()).isEqualTo(new EntrepriseRequest(1L, "Esprit Ghazala", "Ariana"));
+    }
+
+    @Test
+    @DisplayName("PUT /entreprise/update d'une entreprise inconnue : 404 problem+json")
+    void update_unknown_returns404() throws Exception {
+        when(entrepriseService.updateEntreprise(any())).thenThrow(new RessourceIntrouvableException("Entreprise", 99L));
+
+        mockMvc.perform(put("/entreprise/update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"id":99,"nom":"X","adresse":"Y"}"""))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Entreprise introuvable : id=99"));
     }
 
     @Test

@@ -7,13 +7,19 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import tn.esprit.backend.dto.EntrepriseRequest;
 import tn.esprit.backend.entity.Entreprise;
+import tn.esprit.backend.entity.Equipe;
+import tn.esprit.backend.exception.RessourceIntrouvableException;
 import tn.esprit.backend.repository.EntrepriseRepository;
 
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -41,28 +47,64 @@ class EntrepriseServiceImplTest {
         entreprise.setAdresse("Tunis");
     }
 
-    @Test
-    @DisplayName("addEntreprise enregistre l'entreprise et renvoie l'entité sauvegardée")
-    void addEntreprise_savesAndReturnsEntity() {
-        when(entrepriseRepository.save(entreprise)).thenReturn(entreprise);
-
-        Entreprise result = service.addEntreprise(entreprise);
-
-        assertThat(result).isSameAs(entreprise);
-        verify(entrepriseRepository).save(entreprise);
-        verifyNoMoreInteractions(entrepriseRepository);
+    /** save() renvoie l'entité qu'on lui passe, comme le ferait JPA. */
+    private void saveRenvoieSonArgument() {
+        when(entrepriseRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
-    @DisplayName("updateEntreprise enregistre l'entreprise modifiée")
-    void updateEntreprise_savesAndReturnsEntity() {
-        entreprise.setNom("Esprit Ghazala");
-        when(entrepriseRepository.save(entreprise)).thenReturn(entreprise);
+    @DisplayName("addEntreprise crée une nouvelle entité avec nom et adresse, en ignorant un éventuel id")
+    void addEntreprise_createsNewEntity() {
+        saveRenvoieSonArgument();
 
-        Entreprise result = service.updateEntreprise(entreprise);
+        Entreprise creee = service.addEntreprise(new EntrepriseRequest(99L, "Esprit", "Tunis"));
 
-        assertThat(result.getNom()).isEqualTo("Esprit Ghazala");
-        verify(entrepriseRepository).save(entreprise);
+        assertThat(creee.getId()).isNull(); // la création ne réutilise jamais un id reçu
+        assertThat(creee.getNom()).isEqualTo("Esprit");
+        assertThat(creee.getAdresse()).isEqualTo("Tunis");
+        assertThat(creee.getEquipes()).isEmpty();
+        verify(entrepriseRepository).save(creee);
+        verifyNoMoreInteractions(entrepriseRepository); // aucune recherche : pas d'écrasement de l'entité 99
+    }
+
+    @Test
+    @DisplayName("updateEntreprise modifie l'entité existante et conserve ses équipes")
+    void updateEntreprise_updatesExistingAndKeepsEquipes() {
+        Equipe alpha = new Equipe();
+        alpha.setId(5L);
+        entreprise.getEquipes().add(alpha);
+        when(entrepriseRepository.findById(1L)).thenReturn(Optional.of(entreprise));
+        saveRenvoieSonArgument();
+
+        Entreprise modifiee = service.updateEntreprise(new EntrepriseRequest(1L, "Esprit Ghazala", "Ariana"));
+
+        assertThat(modifiee).isSameAs(entreprise); // c'est l'entité chargée qui est modifiée
+        assertThat(modifiee.getNom()).isEqualTo("Esprit Ghazala");
+        assertThat(modifiee.getAdresse()).isEqualTo("Ariana");
+        assertThat(modifiee.getEquipes()).containsExactly(alpha);
+    }
+
+    @Test
+    @DisplayName("updateEntreprise d'une entreprise inconnue : RessourceIntrouvableException, rien n'est enregistré")
+    void updateEntreprise_unknown() {
+        when(entrepriseRepository.findById(99L)).thenReturn(Optional.empty());
+        EntrepriseRequest r = new EntrepriseRequest(99L, "X", "Y");
+
+        assertThatThrownBy(() -> service.updateEntreprise(r))
+                .isInstanceOf(RessourceIntrouvableException.class)
+                .hasMessage("Entreprise introuvable : id=99");
+        verify(entrepriseRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateEntreprise sans id : RessourceIntrouvableException, aucun accès au repository")
+    void updateEntreprise_withoutId() {
+        EntrepriseRequest r = new EntrepriseRequest(null, "X", "Y");
+
+        assertThatThrownBy(() -> service.updateEntreprise(r))
+                .isInstanceOf(RessourceIntrouvableException.class)
+                .hasMessage("Entreprise introuvable : id=null");
+        verifyNoMoreInteractions(entrepriseRepository);
     }
 
     @Test

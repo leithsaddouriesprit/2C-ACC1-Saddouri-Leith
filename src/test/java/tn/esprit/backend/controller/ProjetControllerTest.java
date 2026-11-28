@@ -8,7 +8,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import tn.esprit.backend.dto.ProjetRequest;
 import tn.esprit.backend.entity.Projet;
+import tn.esprit.backend.exception.RessourceIntrouvableException;
 import tn.esprit.backend.service.IProjetService;
 
 import java.util.List;
@@ -59,13 +61,30 @@ class ProjetControllerTest {
                 .andExpect(jsonPath("$.equipes").doesNotExist())
                 .andExpect(jsonPath("$.projetsDetailles").doesNotExist());
 
-        ArgumentCaptor<Projet> captor = ArgumentCaptor.forClass(Projet.class);
+        ArgumentCaptor<ProjetRequest> captor = ArgumentCaptor.forClass(ProjetRequest.class);
         verify(projetService).addProjet(captor.capture());
-        assertThat(captor.getValue().getSujet()).isEqualTo("Pipeline CI/CD");
+        assertThat(captor.getValue()).isEqualTo(new ProjetRequest(null, "Pipeline CI/CD"));
     }
 
     @Test
-    @DisplayName("PUT /projet/update transmet l'identifiant et le sujet")
+    @DisplayName("PUT /projet/update : seuls id et sujet sont lus, les clés d'associations sont ignorées")
+    void update_ignoresUnauthorizedFields() throws Exception {
+        when(projetService.updateProjet(any())).thenReturn(projet(1L, "Supervision"));
+
+        mockMvc.perform(put("/projet/update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"id":1,"sujet":"Supervision","equipes":[],"projetsDetailles":[{"id":7}]}"""))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<ProjetRequest> captor = ArgumentCaptor.forClass(ProjetRequest.class);
+        verify(projetService).updateProjet(captor.capture());
+        // ProjetRequest n'a ni "equipes" ni "projetsDetailles" : ces listes n'arrivent jamais au service.
+        assertThat(captor.getValue()).isEqualTo(new ProjetRequest(1L, "Supervision"));
+    }
+
+    @Test
+    @DisplayName("PUT /projet/update transmet l'identifiant et le sujet, réponse au format inchangé")
     void update() throws Exception {
         when(projetService.updateProjet(any())).thenReturn(projet(1L, "Supervision"));
 
@@ -74,11 +93,28 @@ class ProjetControllerTest {
                         .content("""
                                 {"id":1,"sujet":"Supervision"}"""))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sujet").value("Supervision"));
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.sujet").value("Supervision"))
+                .andExpect(jsonPath("$.equipes").doesNotExist())
+                .andExpect(jsonPath("$.projetsDetailles").doesNotExist());
 
-        ArgumentCaptor<Projet> captor = ArgumentCaptor.forClass(Projet.class);
+        ArgumentCaptor<ProjetRequest> captor = ArgumentCaptor.forClass(ProjetRequest.class);
         verify(projetService).updateProjet(captor.capture());
-        assertThat(captor.getValue().getId()).isEqualTo(1L);
+        assertThat(captor.getValue()).isEqualTo(new ProjetRequest(1L, "Supervision"));
+    }
+
+    @Test
+    @DisplayName("PUT /projet/update d'un projet inconnu : 404 problem+json")
+    void update_unknown_returns404() throws Exception {
+        when(projetService.updateProjet(any())).thenThrow(new RessourceIntrouvableException("Projet", 99L));
+
+        mockMvc.perform(put("/projet/update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"id":99,"sujet":"X"}"""))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("Projet introuvable : id=99"));
     }
 
     @Test

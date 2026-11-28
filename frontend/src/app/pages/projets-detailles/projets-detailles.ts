@@ -14,8 +14,8 @@ import { messageErreur } from '../../utils/message-erreur';
   styleUrl: './projets-detailles.css'
 })
 export class ProjetsDetaillesComponent implements OnInit {
-  private service = inject(ProjetDetailleService);
-  private projetService = inject(ProjetService);
+  private readonly service = inject(ProjetDetailleService);
+  private readonly projetService = inject(ProjetService);
 
   projetsDetailles = signal<ProjetDetaille[]>([]);
   projets = signal<Projet[]>([]);

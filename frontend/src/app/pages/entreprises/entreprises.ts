@@ -11,7 +11,7 @@ import { messageErreur } from '../../utils/message-erreur';
   styleUrl: './entreprises.css'
 })
 export class EntreprisesComponent implements OnInit {
-  private service = inject(EntrepriseService);
+  private readonly service = inject(EntrepriseService);
 
   entreprises = signal<Entreprise[]>([]);
   showForm = signal(false);

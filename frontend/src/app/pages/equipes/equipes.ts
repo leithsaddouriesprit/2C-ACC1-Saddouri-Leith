@@ -13,8 +13,8 @@ import { messageErreur } from '../../utils/message-erreur';
   styleUrl: './equipes.css'
 })
 export class EquipesComponent implements OnInit {
-  private service = inject(EquipeService);
-  private entrepriseService = inject(EntrepriseService);
+  private readonly service = inject(EquipeService);
+  private readonly entrepriseService = inject(EntrepriseService);
 
   equipes = signal<Equipe[]>([]);
   entreprises = signal<Entreprise[]>([]);

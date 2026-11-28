@@ -29,14 +29,19 @@
         </div>
         <div class="form-group">
           <label>Projet</label>
-          <select [value]="selectedProjetId() ?? ''" (change)="selectedProjetId.set($any($event.target).value ? +$any($event.target).value : null)">
-            <option value="">-- Sélectionner un projet --</option>
+          <!-- ngModel + ngValue : Angular resélectionne l'option dès qu'elle est créée par @for,
+               et transmet la vraie valeur (nombre ou null), pas une chaîne. -->
+          <select [ngModel]="selectedProjetId()" (ngModelChange)="selectedProjetId.set($event)">
+            <option [ngValue]="null">-- Sélectionner un projet --</option>
             @for (p of projets(); track p.id) {
-              <option [value]="p.id">{{ p.sujet }}</option>
+              <option [ngValue]="p.id">{{ p.sujet }}</option>
             }
           </select>
         </div>
       </div>
+      @if (erreur()) {
+        <p class="form-error" role="alert">{{ erreur() }}</p>
+      }
       <div class="form-actions">
         <button class="btn btn-primary" (click)="save()">{{ editMode() ? 'Mettre à jour' : 'Enregistrer' }}</button>
         <button class="btn btn-secondary" (click)="cancel()">Annuler</button>

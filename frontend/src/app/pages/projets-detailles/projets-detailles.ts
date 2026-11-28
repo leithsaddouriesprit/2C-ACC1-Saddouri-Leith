@@ -5,6 +5,7 @@ import { ProjetDetailleService } from '../../services/projet-detaille.service';
 import { ProjetService } from '../../services/projet.service';
 import { ProjetDetaille } from '../../models/projet-detaille.model';
 import { Projet } from '../../models/projet.model';
+import { messageErreur } from '../../utils/message-erreur';
 
 @Component({
   selector: 'app-projets-detailles',
@@ -24,6 +25,8 @@ export class ProjetsDetaillesComponent implements OnInit {
   current = signal<ProjetDetaille>({
     description: '', technologie: '', coutProvisoire: 0, dateDebut: ''
   });
+  /** Message d'échec d'enregistrement affiché dans le formulaire (null : aucun). */
+  erreur = signal<string | null>(null);
 
   ngOnInit() { this.load(); this.loadProjets(); }
 
@@ -34,6 +37,7 @@ export class ProjetsDetaillesComponent implements OnInit {
     this.current.set({ description: '', technologie: '', coutProvisoire: 0, dateDebut: '' });
     this.selectedProjetId.set(null);
     this.editMode.set(false);
+    this.erreur.set(null);
     this.showForm.set(true);
   }
 
@@ -41,18 +45,25 @@ export class ProjetsDetaillesComponent implements OnInit {
     this.current.set({ ...pd });
     this.selectedProjetId.set(pd.projet?.id ?? null);
     this.editMode.set(true);
+    this.erreur.set(null);
     this.showForm.set(true);
   }
 
   save() {
+    this.erreur.set(null); // nouvelle tentative : l'ancien message disparaît
     const payload: ProjetDetaille = {
       ...this.current(),
-      projet: this.selectedProjetId() ? { id: this.selectedProjetId()! } : undefined
+      // null (et non undefined, que JSON.stringify supprime) : « aucun projet » est une demande explicite.
+      projet: this.selectedProjetId() ? { id: this.selectedProjetId()! } : null
     };
     const obs = this.editMode()
       ? this.service.update(payload)
       : this.service.add(payload);
-    obs.subscribe(() => { this.load(); this.cancel(); });
+    obs.subscribe({
+      next: () => { this.load(); this.cancel(); },
+      // Échec : formulaire et saisie conservés, liste non rechargée, message affiché.
+      error: (err: unknown) => this.erreur.set(messageErreur(err)),
+    });
   }
 
   delete(id: number) {
@@ -60,7 +71,10 @@ export class ProjetsDetaillesComponent implements OnInit {
       this.service.delete(id).subscribe(() => this.load());
   }
 
-  cancel() { this.showForm.set(false); }
+  cancel() {
+    this.showForm.set(false);
+    this.erreur.set(null);
+  }
 
   update(field: keyof ProjetDetaille, value: string | number) {
     this.current.update(c => ({ ...c, [field]: value }));

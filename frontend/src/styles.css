@@ -64,6 +64,17 @@ body {
 .form-group input:focus,
 .form-group select:focus { border-color: var(--primary); }
 
+/* Message d'échec d'enregistrement affiché dans le formulaire (contraste ≈ 5,9:1) */
+.form-error {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13px;
+}
+
 /* Table */
 .data-table { width: 100%; border-collapse: collapse; }
 .data-table th {

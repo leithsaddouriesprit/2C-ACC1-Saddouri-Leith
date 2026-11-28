@@ -4,5 +4,7 @@ export interface ProjetDetaille {
   technologie: string;
   coutProvisoire: number;
   dateDebut: string;
-  projet?: { id: number };
+  // Absent : le backend conserve le lien actuel ; null : dissociation ; {id} : association.
+  // En lecture, l'API renvoie { id, sujet } ou null.
+  projet?: { id: number; sujet?: string } | null;
 }

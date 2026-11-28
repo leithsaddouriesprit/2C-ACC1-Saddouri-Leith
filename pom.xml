@@ -31,8 +31,13 @@
         <url/>
     </scm>
     <properties>
-        <java.version>17</java.version>
-    </properties>
+    <java.version>17</java.version>
+
+    <sonar.sources>src/main/java,frontend,pom.xml</sonar.sources>
+    <sonar.tests>src/test/java,frontend/src</sonar.tests>
+    <sonar.test.inclusions>src/test/java/**,frontend/**/*.spec.ts</sonar.test.inclusions>
+    <sonar.exclusions>frontend/node_modules/**,frontend/dist/**,frontend/.angular/**,frontend/coverage/**</sonar.exclusions>
+</properties>
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>

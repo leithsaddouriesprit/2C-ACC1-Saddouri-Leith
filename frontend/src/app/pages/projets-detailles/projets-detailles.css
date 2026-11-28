@@ -33,7 +33,9 @@
   padding: 2px 10px;
   border-radius: 20px;
   font-size: 12px;
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
-  color: #b45309;
+  /* Fond opaque (= ambre #f59e0b à 12 % sur blanc) et texte ambre foncé : ≈ 6,5:1,
+     y compris sur une ligne survolée (l'ancien #b45309 sur fond transparent tombait à 4,4:1). */
+  background: #fef3e2;
+  color: #92400e;
   font-weight: 600;
 }

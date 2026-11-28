@@ -39,6 +39,13 @@ body {
   transition: background .15s, transform .1s;
 }
 .btn:active { transform: scale(.97); }
+
+/* Préférence « réduire les animations » : pas de mise à l'échelle des boutons.
+   Le fondu de couleur au survol est conservé : il n'implique aucun mouvement. */
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: background .15s; }
+  .btn:active { transform: none; }
+}
 .btn-primary { background: var(--primary); color: #fff; }
 .btn-primary:hover { background: var(--primary-hover); }
 .btn-danger  { background: var(--danger);  color: #fff; }

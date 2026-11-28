@@ -38,7 +38,8 @@
   font-weight: 500;
   transition: background .15s, color .15s;
 }
-.nav-item:hover { background: rgba(255,255,255,.07); color: #fff; }
+/* Fond opaque équivalent à rgba(255,255,255,.07) sur --sidebar-bg (#0f172a) : texte blanc ≈ 14,9:1 */
+.nav-item:hover { background: #202739; color: #fff; }
 .nav-item.active { background: var(--primary); color: #fff; }
 .nav-icon { font-size: 16px; width: 20px; text-align: center; }
 

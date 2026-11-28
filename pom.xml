@@ -37,6 +37,10 @@
     <sonar.tests>src/test/java,frontend/src</sonar.tests>
     <sonar.test.inclusions>src/test/java/**,frontend/**/*.spec.ts</sonar.test.inclusions>
     <sonar.exclusions>frontend/node_modules/**,frontend/dist/**,frontend/.angular/**,frontend/coverage/**</sonar.exclusions>
+
+    <!-- Rapports de couverture lus par Sonar (produits par mvn verify et npm run test:ci) -->
+    <sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+    <sonar.javascript.lcov.reportPaths>frontend/coverage/frontend/lcov.info</sonar.javascript.lcov.reportPaths>
 </properties>
     <dependencies>
         <dependency>

@@ -123,13 +123,20 @@ describe('ProjetsComponent', () => {
     http.expectOne(`${api}/all`).flush([data[1]]);
   });
 
-  it('suppression refusée : aucune requête', () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
+  it('suppression refusée : aucune requête et liste inchangée', () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     createWith(data);
+    const lignesAvant = rows().map(r => r.textContent);
 
     button('Supprimer').click();
+    render();
 
+    expect(confirmSpy).toHaveBeenCalledOnce();
+    expect(confirmSpy).toHaveBeenCalledWith('Supprimer ce projet ?');
     http.expectNone(`${api}/delete/1`);
+    expect(rows().map(r => r.textContent)).toEqual(lignesAvant);
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0].textContent).toContain('Pipeline CI/CD');
   });
 
   describe('échec d’enregistrement (D5)', () => {

@@ -183,13 +183,20 @@ describe('EntreprisesComponent', () => {
       expect(rows()).toHaveLength(1);
     });
 
-    it('sans confirmation, n’envoie aucune requête', () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(false);
+    it('sans confirmation, n’envoie aucune requête et laisse la liste inchangée', () => {
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
       createWith(data);
+      const lignesAvant = rows().map(r => r.textContent);
 
       button('Supprimer').click();
+      render();
 
+      expect(confirmSpy).toHaveBeenCalledOnce();
+      expect(confirmSpy).toHaveBeenCalledWith('Supprimer cette entreprise ?');
       http.expectNone(`${api}/delete/1`);
+      expect(rows().map(r => r.textContent)).toEqual(lignesAvant);
+      expect(rows()).toHaveLength(2);
+      expect(rows()[0].textContent).toContain('Esprit');
     });
   });
 

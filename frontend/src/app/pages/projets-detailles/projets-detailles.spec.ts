@@ -269,13 +269,20 @@ describe('ProjetsDetaillesComponent', () => {
       http.expectOne(`${api}/all`).flush([details[1]]);
     });
 
-    it('sans confirmation : aucune requête', () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(false);
+    it('sans confirmation : aucune requête et liste inchangée', () => {
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
       createWith(details);
+      const lignesAvant = rows().map(r => r.textContent);
 
       button('Supprimer').click();
+      render();
 
+      expect(confirmSpy).toHaveBeenCalledOnce();
+      expect(confirmSpy).toHaveBeenCalledWith('Supprimer ce projet détaillé ?');
       http.expectNone(`${api}/delete/1`);
+      expect(rows().map(r => r.textContent)).toEqual(lignesAvant);
+      expect(rows()).toHaveLength(2);
+      expect(rows()[0].textContent).toContain('Mise en place de Jenkins');
     });
   });
 

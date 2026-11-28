@@ -287,13 +287,20 @@ describe('EquipesComponent', () => {
       http.expectOne(`${api}/all`).flush([equipes[1]]);
     });
 
-    it('sans confirmation : aucune requête', () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(false);
+    it('sans confirmation : aucune requête et liste inchangée', () => {
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
       createWith(equipes);
+      const lignesAvant = rows().map(r => r.textContent);
 
       button('Supprimer').click();
+      render();
 
+      expect(confirmSpy).toHaveBeenCalledOnce();
+      expect(confirmSpy).toHaveBeenCalledWith('Supprimer cette équipe ?');
       http.expectNone(`${api}/delete/1`);
+      expect(rows().map(r => r.textContent)).toEqual(lignesAvant);
+      expect(rows()).toHaveLength(2);
+      expect(rows()[0].textContent).toContain('Alpha');
     });
   });
 

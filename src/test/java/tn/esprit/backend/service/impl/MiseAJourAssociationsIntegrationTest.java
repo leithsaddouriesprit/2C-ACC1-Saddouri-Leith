@@ -90,13 +90,14 @@ class MiseAJourAssociationsIntegrationTest {
         em.persist(alpha);
         em.flush();
         em.clear();
+        Long equipeId = alpha.getId();
 
-        assertThatThrownBy(() -> equipeService.assignEquipeToEntreprise(alpha.getId(), 999L))
+        assertThatThrownBy(() -> equipeService.assignEquipeToEntreprise(equipeId, 999L))
                 .isInstanceOf(RessourceIntrouvableException.class);
         em.flush();
         em.clear();
 
-        assertThat(em.find(Equipe.class, alpha.getId()).getEntreprise().getId()).isEqualTo(esprit.getId());
+        assertThat(em.find(Equipe.class, equipeId).getEntreprise().getId()).isEqualTo(esprit.getId());
     }
 
     @Test
@@ -111,13 +112,14 @@ class MiseAJourAssociationsIntegrationTest {
         em.persist(detail);
         em.flush();
         em.clear();
+        Long detailId = detail.getId();
 
-        assertThatThrownBy(() -> projetDetailleService.assignProjetDetailleToProjet(detail.getId(), 999L))
+        assertThatThrownBy(() -> projetDetailleService.assignProjetDetailleToProjet(detailId, 999L))
                 .isInstanceOf(RessourceIntrouvableException.class);
         em.flush();
         em.clear();
 
-        assertThat(em.find(ProjetDetaille.class, detail.getId()).getProjet().getId()).isEqualTo(ci.getId());
+        assertThat(em.find(ProjetDetaille.class, detailId).getProjet().getId()).isEqualTo(ci.getId());
     }
 
     // --- Equipe (D2 et contrat d'association) : requêtes construites comme Jackson le ferait -----

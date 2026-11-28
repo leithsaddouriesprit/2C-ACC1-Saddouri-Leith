@@ -66,7 +66,7 @@ class AssociationsApiIntegrationTest {
     void projetDetaille_cycleComplet() throws Exception {
         long projetId = creerProjet("Pipeline CI/CD");
 
-        // 1. Création avec "projet": {id}
+        // 1. Création d'un détail qui référence le projet par son identifiant
         long detailId = idDe(json(post("/projet-detaille/add"), """
                 {"description":"Jenkins","technologie":"Jenkins","coutProvisoire":1500.5,
                  "dateDebut":"2026-01-15","projet":{"id":%d}}""".formatted(projetId)));

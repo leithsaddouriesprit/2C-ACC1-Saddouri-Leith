@@ -130,8 +130,9 @@ class EquipeServiceImplTest {
         @DisplayName("entreprise inconnue : RessourceIntrouvableException, rien n'est créé")
         void add_unknownEntreprise() {
             when(entrepriseRepository.findById(99L)).thenReturn(Optional.empty());
+            EquipeRequest r = requeteAvecEntreprise(null, 99L);
 
-            assertThatThrownBy(() -> service.addEquipe(requeteAvecEntreprise(null, 99L)))
+            assertThatThrownBy(() -> service.addEquipe(r))
                     .isInstanceOf(RessourceIntrouvableException.class)
                     .hasMessage("Entreprise introuvable : id=99");
             verify(equipeRepository, never()).save(any());
@@ -249,8 +250,9 @@ class EquipeServiceImplTest {
         void update_unknownEntreprise_changesNothing() {
             when(equipeRepository.findById(1L)).thenReturn(Optional.of(equipe));
             when(entrepriseRepository.findById(99L)).thenReturn(Optional.empty());
+            EquipeRequest r = requeteAvecEntreprise(1L, 99L);
 
-            assertThatThrownBy(() -> service.updateEquipe(requeteAvecEntreprise(1L, 99L)))
+            assertThatThrownBy(() -> service.updateEquipe(r))
                     .isInstanceOf(RessourceIntrouvableException.class)
                     .hasMessage("Entreprise introuvable : id=99");
 
@@ -279,8 +281,9 @@ class EquipeServiceImplTest {
         @DisplayName("équipe inconnue : RessourceIntrouvableException, rien n'est enregistré")
         void update_unknownEquipe() {
             when(equipeRepository.findById(99L)).thenReturn(Optional.empty());
+            EquipeRequest r = requete(99L);
 
-            assertThatThrownBy(() -> service.updateEquipe(requete(99L)))
+            assertThatThrownBy(() -> service.updateEquipe(r))
                     .isInstanceOf(RessourceIntrouvableException.class)
                     .hasMessage("Equipe introuvable : id=99");
             verify(equipeRepository, never()).save(any());
@@ -289,7 +292,9 @@ class EquipeServiceImplTest {
         @Test
         @DisplayName("requête sans id : RessourceIntrouvableException, aucun accès au repository")
         void update_withoutId() {
-            assertThatThrownBy(() -> service.updateEquipe(requete(null)))
+            EquipeRequest r = requete(null);
+
+            assertThatThrownBy(() -> service.updateEquipe(r))
                     .isInstanceOf(RessourceIntrouvableException.class)
                     .hasMessage("Equipe introuvable : id=null");
             verifyNoMoreInteractions(equipeRepository, entrepriseRepository);

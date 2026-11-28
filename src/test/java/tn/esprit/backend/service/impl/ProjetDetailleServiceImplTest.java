@@ -215,8 +215,9 @@ class ProjetDetailleServiceImplTest {
         @DisplayName("détail inconnu : RessourceIntrouvableException, rien n'est enregistré")
         void update_unknownDetail() {
             when(projetDetailleRepository.findById(99L)).thenReturn(Optional.empty());
+            ProjetDetailleRequest r = requete(99L);
 
-            assertThatThrownBy(() -> service.updateProjetDetaille(requete(99L)))
+            assertThatThrownBy(() -> service.updateProjetDetaille(r))
                     .isInstanceOf(RessourceIntrouvableException.class)
                     .hasMessage("ProjetDetaille introuvable : id=99");
             verify(projetDetailleRepository, never()).save(any());
@@ -225,7 +226,9 @@ class ProjetDetailleServiceImplTest {
         @Test
         @DisplayName("requête sans id : RessourceIntrouvableException, aucun accès au repository")
         void update_withoutId() {
-            assertThatThrownBy(() -> service.updateProjetDetaille(requete(null)))
+            ProjetDetailleRequest r = requete(null);
+
+            assertThatThrownBy(() -> service.updateProjetDetaille(r))
                     .isInstanceOf(RessourceIntrouvableException.class)
                     .hasMessage("ProjetDetaille introuvable : id=null");
             verifyNoMoreInteractions(projetDetailleRepository, projetRepository);

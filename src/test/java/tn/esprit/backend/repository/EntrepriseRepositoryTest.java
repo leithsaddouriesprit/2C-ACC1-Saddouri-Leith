@@ -9,7 +9,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 import tn.esprit.backend.entity.Entreprise;
 import tn.esprit.backend.entity.Equipe;
 
+import java.sql.SQLIntegrityConstraintViolationException;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -55,12 +58,14 @@ class EntrepriseRepositoryTest {
     void delete_referencedEntreprise_isRejected() {
         Long id = persistEntrepriseAvecEquipe().getId();
 
-        // Comportement actuel : la contrainte de clé étrangère protège les données,
-        // l'API renverra donc une erreur 500 générique (point à traiter avec les erreurs explicites).
-        assertThatThrownBy(() -> {
-            entrepriseRepository.deleteById(id);
-            entrepriseRepository.flush();
-        }).isInstanceOf(DataIntegrityViolationException.class);
+        // Dans la transaction du test, deleteById ne fait que planifier la suppression : aucun SQL n'est envoyé.
+        assertThatCode(() -> entrepriseRepository.deleteById(id)).doesNotThrowAnyException();
+
+        // Le DELETE part au flush : c'est là que la base refuse, à cause de la clé étrangère equipes → entreprises.
+        // Comportement actuel : l'API renverra donc une erreur 500 générique (point à traiter avec les erreurs explicites).
+        assertThatThrownBy(entrepriseRepository::flush)
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasRootCauseInstanceOf(SQLIntegrityConstraintViolationException.class);
     }
 
     @Test

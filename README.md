@@ -195,12 +195,12 @@ La console confirme :
 
 ### Pipeline Jenkins
 
-![Pipeline Jenkins terminé avec SUCCESS](docs/captures/pipeline-success.png)
+![Pipeline Jenkins terminé avec SUCCESS](Downloads\vue du pipeline terminé avec SUCCESS.png)
 
 ### Conteneurs actifs
 
-![Résultat de docker ps](docs/captures/docker-ps.png)
+![Résultat de docker ps](Downloads\Conteneurs.png)
 
 ### Démarrage du backend
 
-![Logs confirmant le démarrage du backend](docs/captures/backend-logs.png)
+![Logs confirmant le démarrage du backend](Downloads\Démarrage du backend.png)

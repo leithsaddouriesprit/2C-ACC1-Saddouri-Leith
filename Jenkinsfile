@@ -42,6 +42,38 @@ pipeline {
             }
         }
 
+        stage('Verification acces Kubernetes') {
+            steps {
+                timeout(time: 1, unit: 'MINUTES') {
+                    withCredentials([
+                        file(
+                            credentialsId: 'kubeconfig-devops',
+                            variable: 'KUBECONFIG'
+                        )
+                    ]) {
+                        sh '''
+                            set +x
+
+                            identite="$(kubectl auth whoami \
+                                -o jsonpath='{.status.userInfo.username}')"
+
+                            if [ "$identite" != "jenkins-devops" ]; then
+                                echo "Identite Kubernetes incorrecte : $identite"
+                                exit 1
+                            fi
+
+                            echo "Identite Kubernetes validee : $identite"
+
+                            kubectl auth can-i create deployments.apps \
+                                -n devops
+
+                            kubectl get pods -n devops
+                        '''
+                    }
+                }
+            }
+        }
+
         stage('CI backend et frontend') {
             parallel {
                 stage('Backend') {

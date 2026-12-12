@@ -4,17 +4,19 @@ pipeline {
     tools {
         jdk 'JAVA_HOME'
         maven 'M2_HOME'
-        nodejs 'NodeJS-24'
     }
 
     options {
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
+        timestamps()
     }
 
     environment {
+        BACKEND_REPOSITORY = 'leithsaddouri/backend-app'
         BACKEND_IMAGE = 'leithsaddouri/backend-app:latest'
-        FRONTEND_IMAGE = 'frontend-app:latest'
+
+        // Variables conservées pour les anciennes étapes Docker.
         DOCKER_NETWORK = 'devops-network'
         MYSQL_IMAGE = 'mysql:8.4.13.1'
         MYSQL_VOLUME = 'mysql_devops_data'
@@ -23,114 +25,163 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
+                deleteDir()
                 checkout scm
-            }
-        }
 
-        stage('Build') {
-            steps {
-                sh 'mvn -B clean compile'
-            }
-        }
+                script {
+                    env.SOURCE_REVISION = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
 
-        stage('Tests') {
-            steps {
-                sh 'mvn -B test'
-            }
-        }
+                    currentBuild.description =
+                        "Backend — ${env.SOURCE_REVISION.take(12)}"
 
-        stage('Frontend') {
-            steps {
-                dir('frontend') {
-                    sh '''
-                        node --version
-                        npm --version
-                        npm ci
-                        npm run test:ci
-                        npm run build
-                    '''
+                    echo "Commit commun : ${env.SOURCE_REVISION}"
                 }
             }
         }
 
-        stage('Rapports de couverture') {
-            steps {
-                sh '''
-                    test -s target/site/jacoco/jacoco.xml || {
-                        echo "Rapport JaCoCo absent ou vide"
-                        exit 1
+        stage('CI backend et frontend') {
+            parallel {
+                stage('Backend') {
+                    stages {
+                        stage('Build backend') {
+                            steps {
+                                sh 'mvn -B clean compile'
+                            }
+                        }
+
+                        stage('Tests backend') {
+                            steps {
+                                sh 'mvn -B test'
+                            }
+                        }
+
+                        stage('Rapport JaCoCo') {
+                            steps {
+                                sh '''
+                                    test -s target/site/jacoco/jacoco.xml || {
+                                        echo "Rapport JaCoCo absent ou vide"
+                                        exit 1
+                                    }
+                                '''
+
+                                archiveArtifacts(
+                                    artifacts: 'target/site/jacoco/jacoco.xml',
+                                    fingerprint: true
+                                )
+                            }
+                        }
+
+                        stage('SonarQube backend') {
+                            steps {
+                                withSonarQubeEnv(
+                                    installationName: 'SonarQube',
+                                    credentialsId: 'sonarqube-backend-token'
+                                ) {
+                                    sh '''
+                                        set +x
+                                        export SONAR_TOKEN="$SONAR_AUTH_TOKEN"
+
+                                        mvn -B sonar:sonar \
+                                            -Dsonar.projectKey=2C-ACC1-Saddouri-Leith-backend \
+                                            -Dsonar.projectName="Backend - Leith" \
+                                            -Dsonar.projectVersion=0 \
+                                            -Dsonar.scm.revision="$SOURCE_REVISION"
+                                    '''
+                                }
+                            }
+                        }
+
+                        stage('Quality Gate backend') {
+                            steps {
+                                timeout(time: 5, unit: 'MINUTES') {
+                                    waitForQualityGate(
+                                        abortPipeline: true,
+                                        credentialsId: 'sonarqube-backend-token'
+                                    )
+                                }
+                            }
+                        }
+
+                        stage('Package backend') {
+                            steps {
+                                sh 'mvn -B package'
+
+                                archiveArtifacts(
+                                    artifacts: 'target/*.jar',
+                                    fingerprint: true
+                                )
+                            }
+                        }
+
+                        stage('Docker Build backend') {
+                            steps {
+                                sh '''
+                                    docker build \
+                                        -t backend-app:latest \
+                                        -t "$BACKEND_REPOSITORY:$SOURCE_REVISION" \
+                                        .
+                                '''
+                            }
+                        }
                     }
+                }
 
-                    test -s frontend/coverage/frontend/lcov.info || {
-                        echo "Rapport LCOV absent ou vide"
-                        exit 1
+                stage('Pipeline frontend') {
+                    steps {
+                        build(
+                            job: 'Rendu-Leith-Frontend',
+                            parameters: [
+                                string(
+                                    name: 'SOURCE_COMMIT',
+                                    value: env.SOURCE_REVISION
+                                )
+                            ],
+                            wait: true,
+                            propagate: true
+                        )
                     }
-                '''
-            }
-        }
-
-        stage('SonarQube') {
-            steps {
-                withSonarQubeEnv('SonarQube') {
-                    sh '''
-                        set +x
-                        export SONAR_TOKEN="$SONAR_AUTH_TOKEN"
-
-                        mvn -B sonar:sonar \
-                          -Dsonar.projectKey=2C-ACC1-Saddouri-Leith \
-                          -Dsonar.projectVersion=0
-                    '''
                 }
             }
         }
 
-        stage('Quality Gate') {
+        stage('Docker Push backend') {
             steps {
-                timeout(time: 5, unit: 'MINUTES') {
-                    waitForQualityGate abortPipeline: true
-                }
-            }
-        }
-
-        stage('Package') {
-            steps {
-                sh 'mvn -B package'
-
-                archiveArtifacts artifacts: 'target/*.jar',
-                    fingerprint: true
-            }
-        }
-
-        stage('Docker Build') {
-            steps {
-                sh '''
-                    docker build -t backend-app:latest .
-                    docker build -t "$FRONTEND_IMAGE" frontend
-                '''
-            }
-        }
-
-        stage('Docker Push') {
-            steps {
-                withCredentials([usernamePassword(
-                    credentialsId: 'dockerhub-credentials',
-                    usernameVariable: 'DOCKERHUB_USER',
-                    passwordVariable: 'DOCKERHUB_TOKEN'
-                )]) {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
                     sh '''
                         set +x
                         export DOCKER_CONFIG="$(mktemp -d)"
                         trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
                         printf '%s' "$DOCKERHUB_TOKEN" |
-                            docker login --username "$DOCKERHUB_USER" --password-stdin
+                            docker login \
+                                --username "$DOCKERHUB_USER" \
+                                --password-stdin
 
-                        docker tag backend-app:latest "$BACKEND_IMAGE"
+                        docker push "$BACKEND_REPOSITORY:$SOURCE_REVISION"
+
+                        docker tag \
+                            "$BACKEND_REPOSITORY:$SOURCE_REVISION" \
+                            "$BACKEND_IMAGE"
+
                         docker push "$BACKEND_IMAGE"
                     '''
                 }
             }
         }
+
+        /*
+         * Anciennes étapes de déploiement Docker direct.
+         * Conservées pour présenter le travail de l'atelier CD.
+         * Le déploiement Kubernetes sera ajouté dans le lot dédié.
 
         stage('Deploiement MySQL') {
             steps {
@@ -215,7 +266,9 @@ pipeline {
                         trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
                         printf '%s' "$DOCKERHUB_TOKEN" |
-                            docker login --username "$DOCKERHUB_USER" --password-stdin
+                            docker login \
+                                --username "$DOCKERHUB_USER" \
+                                --password-stdin
 
                         docker pull "$BACKEND_IMAGE"
 
@@ -241,69 +294,43 @@ pipeline {
             }
         }
 
-        stage('Deploiement frontend-app') {
-            steps {
-                sh '''
-                    if docker container inspect frontend-app >/dev/null 2>&1; then
-                        docker stop frontend-app
-                        docker rm frontend-app
-                    fi
-
-                    docker run -d \
-                        --name frontend-app \
-                        --network "$DOCKER_NETWORK" \
-                        --restart unless-stopped \
-                        -p 8083:8083 \
-                        "$FRONTEND_IMAGE"
-                '''
-            }
-        }
-
-        stage('Verification du deploiement') {
+        stage('Verification Docker backend') {
             steps {
                 timeout(time: 3, unit: 'MINUTES') {
                     sh '''
                         tentative=0
 
-                        until curl -fsS --max-time 2 http://localhost:8082/entreprise/all >/dev/null &&
-                            curl -fsS --max-time 2 http://localhost:8083/ >/dev/null; do
+                        until curl -fsS --max-time 2 \
+                            http://localhost:8082/entreprise/all >/dev/null; do
 
                             tentative=$((tentative + 1))
 
                             if [ "$tentative" -ge 30 ]; then
-                                echo "Les applications ne repondent pas correctement"
+                                docker logs --tail 80 backend-app
+                                echo "Backend indisponible"
                                 exit 1
                             fi
 
                             sleep 2
                         done
 
-                        curl -fsS --max-time 5 http://localhost:8083/equipes >/dev/null
-
                         docker ps
                         docker logs --tail 80 backend-app
-                        docker logs --tail 30 frontend-app
-
-                        echo "Backend et frontend accessibles : deploiement reussi"
                     '''
                 }
             }
         }
+
+        */
     }
 
     post {
+        success {
+            echo 'Backend et frontend validés pour le même commit. Image backend publiée.'
+        }
+
         failure {
-            sh(returnStatus: true, script: '''
-                docker ps -a
-
-                if docker container inspect backend-app >/dev/null 2>&1; then
-                    docker logs --tail 80 backend-app
-                fi
-
-                if docker container inspect frontend-app >/dev/null 2>&1; then
-                    docker logs --tail 30 frontend-app
-                fi
-            ''')
+            echo 'Pipeline en échec : consulter la première étape en erreur et le job frontend associé.'
         }
     }
 }

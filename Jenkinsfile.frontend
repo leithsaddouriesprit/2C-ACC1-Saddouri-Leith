@@ -22,6 +22,7 @@ pipeline {
 
     environment {
         FRONTEND_IMAGE = 'frontend-app'
+        FRONTEND_REPOSITORY = 'leithsaddouri/frontend-app'
     }
 
     stages {
@@ -171,6 +172,41 @@ pipeline {
             }
         }
 
+        stage('Docker Push frontend') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        export DOCKER_CONFIG="$(mktemp -d)"
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        printf '%s' "$DOCKERHUB_TOKEN" |
+                            docker login \
+                                --username "$DOCKERHUB_USER" \
+                                --password-stdin
+
+                        docker tag \
+                            "$FRONTEND_IMAGE:$SOURCE_REVISION" \
+                            "$FRONTEND_REPOSITORY:$SOURCE_REVISION"
+
+                        docker push "$FRONTEND_REPOSITORY:$SOURCE_REVISION"
+
+                        docker tag \
+                            "$FRONTEND_REPOSITORY:$SOURCE_REVISION" \
+                            "$FRONTEND_REPOSITORY:latest"
+
+                        docker push "$FRONTEND_REPOSITORY:latest"
+                    '''
+                }
+            }
+        }
+
         /*
          * Ancien déploiement Docker direct, conservé pour le rendu.
          * Le déploiement Kubernetes sera ajouté dans le lot dédié.
@@ -196,6 +232,10 @@ pipeline {
     }
 
     post {
+        success {
+            echo 'Frontend validé et image publiée sur Docker Hub.'
+        }
+
         failure {
             echo 'Pipeline frontend en échec : consulter la première étape en erreur.'
         }

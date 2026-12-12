@@ -5,7 +5,7 @@ import { ProjetService } from './projet.service';
 import { Projet } from '../models/projet.model';
 
 describe('ProjetService', () => {
-  const api = 'http://localhost:8082/projet';
+  const api = '/api/projet';
   let service: ProjetService;
   let http: HttpTestingController;
 

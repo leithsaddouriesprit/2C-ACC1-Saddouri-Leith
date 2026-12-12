@@ -10,8 +10,8 @@ import { MESSAGE_GENERIQUE, MESSAGE_RESEAU } from '../../utils/message-erreur';
 const nextMacrotask = () => new Promise(resolve => setTimeout(resolve));
 
 describe('ProjetsDetaillesComponent', () => {
-  const api = 'http://localhost:8082/projet-detaille';
-  const projetsApi = 'http://localhost:8082/projet';
+  const api = '/api/projet-detaille';
+  const projetsApi = '/api/projet';
   const projets: Projet[] = [
     { id: 20, sujet: 'Pipeline CI/CD' },
     { id: 21, sujet: 'Supervision' },

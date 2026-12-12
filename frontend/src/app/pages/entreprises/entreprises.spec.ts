@@ -9,7 +9,7 @@ import { MESSAGE_GENERIQUE, MESSAGE_RESEAU } from '../../utils/message-erreur';
 const nextMacrotask = () => new Promise(resolve => setTimeout(resolve));
 
 describe('EntreprisesComponent', () => {
-  const api = 'http://localhost:8082/entreprise';
+  const api = '/api/entreprise';
   const data: Entreprise[] = [
     { id: 1, nom: 'Esprit', adresse: 'Tunis' },
     { id: 2, nom: 'Sofrecom', adresse: 'Lac 2' },

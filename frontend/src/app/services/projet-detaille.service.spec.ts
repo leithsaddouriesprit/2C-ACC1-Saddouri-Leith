@@ -5,7 +5,7 @@ import { ProjetDetailleService } from './projet-detaille.service';
 import { ProjetDetaille } from '../models/projet-detaille.model';
 
 describe('ProjetDetailleService', () => {
-  const api = 'http://localhost:8082/projet-detaille';
+  const api = '/api/projet-detaille';
   const detail: ProjetDetaille = {
     description: 'Jenkins', technologie: 'Jenkins', coutProvisoire: 1500.5, dateDebut: '2026-01-15',
   };

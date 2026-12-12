@@ -5,7 +5,7 @@ import { EntrepriseService } from './entreprise.service';
 import { Entreprise } from '../models/entreprise.model';
 
 describe('EntrepriseService', () => {
-  const api = 'http://localhost:8082/entreprise';
+  const api = '/api/entreprise';
   let service: EntrepriseService;
   let http: HttpTestingController;
 

@@ -10,8 +10,8 @@ import { MESSAGE_GENERIQUE, MESSAGE_RESEAU } from '../../utils/message-erreur';
 const nextMacrotask = () => new Promise(resolve => setTimeout(resolve));
 
 describe('EquipesComponent', () => {
-  const api = 'http://localhost:8082/equipe';
-  const entreprisesApi = 'http://localhost:8082/entreprise';
+  const api = '/api/equipe';
+  const entreprisesApi = '/api/entreprise';
   const entreprises: Entreprise[] = [
     { id: 10, nom: 'Esprit', adresse: 'Tunis' },
     { id: 11, nom: 'Sofrecom', adresse: 'Lac 2' },

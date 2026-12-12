@@ -55,6 +55,9 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+          "options": {
+            "proxyConfig": "proxy.conf.json"
+          },
           "configurations": {
             "production": {
               "buildTarget": "frontend:build:production"
@@ -69,9 +72,23 @@
           "builder": "@angular/build:unit-test",
           "options": {
             "runnerConfig": "vitest-base.config.ts",
-            "coverageInclude": ["src/**/*.ts"],
-            "coverageExclude": ["src/**/*.spec.ts"],
-            "coverageReporters": ["text", "text-summary", "html", ["lcov", { "projectRoot": ".." }]]
+            "coverageInclude": [
+              "src/**/*.ts"
+            ],
+            "coverageExclude": [
+              "src/**/*.spec.ts"
+            ],
+            "coverageReporters": [
+              "text",
+              "text-summary",
+              "html",
+              [
+                "lcov",
+                {
+                  "projectRoot": ".."
+                }
+              ]
+            ]
           }
         }
       }

@@ -166,6 +166,10 @@ pipeline {
                         build(
                             job: 'Rendu-Leith-Frontend',
                             parameters: [
+                                booleanParam(
+                                    name: 'DEPLOY_ONLY',
+                                    value: false
+                                ),
                                 string(
                                     name: 'SOURCE_COMMIT',
                                     value: env.SOURCE_REVISION
@@ -210,10 +214,185 @@ pipeline {
             }
         }
 
+        stage('Deploiement Kubernetes backend-app') {
+            steps {
+                timeout(time: 12, unit: 'MINUTES') {
+                    withCredentials([
+                        file(
+                            credentialsId: 'kubeconfig-devops',
+                            variable: 'KUBECONFIG'
+                        )
+                    ]) {
+                        sh '''
+                            set +x
+                            set -eu
+
+                            identite="$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}')"
+                            test "$identite" = 'jenkins-devops'
+
+                            kubectl auth can-i patch deployments.apps -n devops
+
+                            kubectl rollout status deployment/mysql \
+                                -n devops --timeout=120s
+
+                            etat_volume="$(kubectl get pvc mysql-pvc -n devops \
+                                -o jsonpath='{.status.phase}')"
+
+                            if [ "$etat_volume" != 'Bound' ]; then
+                                echo "Le volume MySQL n'est pas Bound."
+                                exit 1
+                            fi
+
+                            rendu_dir="$(mktemp -d)"
+                            trap 'rm -rf "$rendu_dir"' EXIT
+
+                            kubectl set image --local \
+                                -f k8s-app/06-backend-deployment.yaml \
+                                backend="$BACKEND_REPOSITORY:$SOURCE_REVISION" \
+                                -o yaml > "$rendu_dir/deployment.yaml"
+
+                            kubectl apply --dry-run=server \
+                                -f k8s-app/05-backend-config.yaml \
+                                -f k8s-app/07-backend-service.yaml \
+                                -f "$rendu_dir/deployment.yaml"
+
+                            kubectl apply \
+                                -f k8s-app/05-backend-config.yaml \
+                                -f k8s-app/07-backend-service.yaml \
+                                -f "$rendu_dir/deployment.yaml"
+
+                            if ! kubectl rollout status deployment/backend-app \
+                                -n devops --timeout=600s; then
+                                kubectl get pods -n devops -l app=backend-app -o wide || true
+                                kubectl describe deployment/backend-app -n devops || true
+                                kubectl get events -n devops \
+                                    --sort-by=.metadata.creationTimestamp || true
+                                kubectl logs -n devops deployment/backend-app \
+                                    -c backend --all-pods=true --tail=80 || true
+                                exit 1
+                            fi
+
+                            image_deployee="$(kubectl get deployment backend-app \
+                                -n devops \
+                                -o jsonpath='{.spec.template.spec.containers[?(@.name=="backend")].image}')"
+
+                            test "$image_deployee" = "$BACKEND_REPOSITORY:$SOURCE_REVISION"
+                            echo "Image deployee : $image_deployee"
+
+                            kubectl get pods,services -n devops -l app=backend-app
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Verification Kubernetes backend-app') {
+            steps {
+                timeout(time: 3, unit: 'MINUTES') {
+                    withCredentials([
+                        file(
+                            credentialsId: 'kubeconfig-devops',
+                            variable: 'KUBECONFIG'
+                        )
+                    ]) {
+                        sh '''
+                            set +x
+                            set -eu
+
+                            controle_dir="$(mktemp -d)"
+
+                            kubectl port-forward \
+                                -n devops \
+                                --address=127.0.0.1 \
+                                service/backend-app :8082 \
+                                > "$controle_dir/port-forward.log" 2>&1 &
+
+                            forward_pid=$!
+                            trap 'kill "$forward_pid" 2>/dev/null || true; rm -rf "$controle_dir"' EXIT
+
+                            port_local=''
+                            tentative=0
+
+                            while [ -z "$port_local" ]; do
+                                if ! kill -0 "$forward_pid" 2>/dev/null; then
+                                    cat "$controle_dir/port-forward.log"
+                                    exit 1
+                                fi
+
+                                port_local="$(awk '
+                                    /^Forwarding from 127[.]0[.]0[.]1:/ {
+                                        split($3, adresse, ":")
+                                        print adresse[2]
+                                        exit
+                                    }
+                                ' "$controle_dir/port-forward.log")"
+
+                                tentative=$((tentative + 1))
+
+                                if [ "$tentative" -ge 30 ] && [ -z "$port_local" ]; then
+                                    cat "$controle_dir/port-forward.log"
+                                    echo "Ouverture du port de verification impossible."
+                                    exit 1
+                                fi
+
+                                if [ -z "$port_local" ]; then
+                                    sleep 1
+                                fi
+                            done
+
+                            type_reponse="$(curl -fsS \
+                                --connect-timeout 3 \
+                                --max-time 15 \
+                                --retry 5 \
+                                --retry-delay 2 \
+                                --retry-connrefused \
+                                -o "$controle_dir/api.json" \
+                                -w '%{content_type}' \
+                                "http://127.0.0.1:$port_local/entreprise/all")"
+
+                            case "$type_reponse" in
+                                application/json*) ;;
+                                *)
+                                    echo "Reponse API inattendue : $type_reponse"
+                                    exit 1
+                                    ;;
+                            esac
+
+                            test -s "$controle_dir/api.json"
+                            echo "Backend Kubernetes accessible et reponse JSON validee."
+
+                            kubectl logs -n devops deployment/backend-app \
+                                -c backend --all-pods=true --tail=40
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('CD frontend Kubernetes') {
+            steps {
+                build(
+                    job: 'Rendu-Leith-Frontend',
+                    parameters: [
+                        string(
+                            name: 'SOURCE_COMMIT',
+                            value: env.SOURCE_REVISION
+                        ),
+                        booleanParam(
+                            name: 'DEPLOY_ONLY',
+                            value: true
+                        )
+                    ],
+                    wait: true,
+                    propagate: true
+                )
+            }
+        }
+
         /*
          * Anciennes étapes de déploiement Docker direct.
          * Conservées pour présenter le travail de l'atelier CD.
-         * Le déploiement Kubernetes sera ajouté dans le lot dédié.
+         * Le déploiement actif est désormais assuré par Kubernetes.
 
         stage('Deploiement MySQL') {
             steps {
@@ -358,7 +537,7 @@ pipeline {
 
     post {
         success {
-            echo 'Backend et frontend validés pour le même commit. Image backend publiée.'
+            echo 'Backend et frontend validés, publiés et déployés dans Kubernetes pour le même commit.'
         }
 
         failure {

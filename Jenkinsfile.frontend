@@ -13,6 +13,12 @@ pipeline {
     }
 
     parameters {
+        booleanParam(
+            name: 'DEPLOY_ONLY',
+            defaultValue: false,
+            description: 'Appelé par le pipeline principal après validation des deux CI : déploie le SHA déjà publié.'
+        )
+
         string(
             name: 'SOURCE_COMMIT',
             defaultValue: '',
@@ -34,6 +40,10 @@ pipeline {
                 script {
                     def requestedCommit =
                         params.SOURCE_COMMIT?.trim() ?: ''
+
+                    if (params.DEPLOY_ONLY && !requestedCommit) {
+                        error('Le deploiement exige le SHA valide transmis par le pipeline principal.')
+                    }
 
                     if (requestedCommit) {
                         if (!(requestedCommit ==~ /[0-9a-f]{40}/)) {
@@ -58,83 +68,156 @@ pipeline {
                     }
 
                     currentBuild.description =
-                        "Frontend — ${env.SOURCE_REVISION.take(12)}"
+                        "Frontend — ${env.SOURCE_REVISION.take(12)} — ${params.DEPLOY_ONLY ? 'CD' : 'CI'}"
 
                     echo "Commit analysé : ${env.SOURCE_REVISION}"
                 }
             }
         }
 
-        stage('Installation frontend') {
-            steps {
-                dir('frontend') {
-                    sh '''
-                        node --version
-                        npm --version
-                        npm ci
-                    '''
-                }
+        stage('CI et publication frontend') {
+            when {
+                expression { params.DEPLOY_ONLY != true }
             }
-        }
 
-        stage('Tests frontend') {
-            steps {
-                dir('frontend') {
-                    sh 'npm run test:ci'
-                }
-            }
-        }
-
-        stage('Build frontend') {
-            steps {
-                dir('frontend') {
-                    sh 'npm run build'
-                }
-
-                sh '''
-                    test -s frontend/dist/frontend/browser/index.html || {
-                        echo "Build Angular absent ou vide"
-                        exit 1
+            stages {
+                stage('Installation frontend') {
+                    steps {
+                        dir('frontend') {
+                            sh '''
+                                node --version
+                                npm --version
+                                npm ci
+                            '''
+                        }
                     }
-                '''
-            }
-        }
+                }
 
-        stage('Rapport de couverture') {
-            steps {
-                sh '''
-                    test -s frontend/coverage/frontend/lcov.info || {
-                        echo "Rapport LCOV absent ou vide"
-                        exit 1
+                stage('Tests frontend') {
+                    steps {
+                        dir('frontend') {
+                            sh 'npm run test:ci'
+                        }
                     }
-                '''
+                }
 
-                archiveArtifacts(
-                    artifacts: 'frontend/coverage/frontend/lcov.info',
-                    fingerprint: true
-                )
-            }
-        }
+                stage('Build frontend') {
+                    steps {
+                        dir('frontend') {
+                            sh 'npm run build'
+                        }
 
-        stage('SonarQube frontend') {
-            steps {
-                script {
-                    def scannerHome = tool 'SonarScanner'
+                        sh '''
+                            test -s frontend/dist/frontend/browser/index.html || {
+                                echo "Build Angular absent ou vide"
+                                exit 1
+                            }
+                        '''
+                    }
+                }
 
-                    withEnv(["SCANNER_HOME=${scannerHome}"]) {
-                        withSonarQubeEnv(
-                            installationName: 'SonarQube',
-                            credentialsId: 'sonarqube-frontend-token'
-                        ) {
+                stage('Rapport de couverture') {
+                    steps {
+                        sh '''
+                            test -s frontend/coverage/frontend/lcov.info || {
+                                echo "Rapport LCOV absent ou vide"
+                                exit 1
+                            }
+                        '''
+
+                        archiveArtifacts(
+                            artifacts: 'frontend/coverage/frontend/lcov.info',
+                            fingerprint: true
+                        )
+                    }
+                }
+
+                stage('SonarQube frontend') {
+                    steps {
+                        script {
+                            def scannerHome = tool 'SonarScanner'
+
+                            withEnv(["SCANNER_HOME=${scannerHome}"]) {
+                                withSonarQubeEnv(
+                                    installationName: 'SonarQube',
+                                    credentialsId: 'sonarqube-frontend-token'
+                                ) {
+                                    sh '''
+                                        set +x
+                                        export SONAR_TOKEN="$SONAR_AUTH_TOKEN"
+
+                                        "$SCANNER_HOME/bin/sonar-scanner" \
+                                            -Dproject.settings=sonar-project-frontend.properties \
+                                            -Dsonar.projectVersion=0 \
+                                            -Dsonar.scm.revision="$SOURCE_REVISION" \
+                                            -Dsonar.scanner.autoconfig.enabled=false
+                                    '''
+                                }
+                            }
+                        }
+                    }
+                }
+
+                stage('Quality Gate frontend') {
+                    steps {
+                        timeout(time: 5, unit: 'MINUTES') {
+                            waitForQualityGate(
+                                abortPipeline: true,
+                                credentialsId: 'sonarqube-frontend-token'
+                            )
+                        }
+                    }
+                }
+
+                stage('Archivage frontend') {
+                    steps {
+                        archiveArtifacts(
+                            artifacts: 'frontend/dist/frontend/browser/**',
+                            fingerprint: true
+                        )
+                    }
+                }
+
+                stage('Docker Build frontend') {
+                    steps {
+                        sh '''
+                            docker build \
+                                -t "$FRONTEND_IMAGE:$SOURCE_REVISION" \
+                                frontend
+                        '''
+                    }
+                }
+
+                stage('Docker Push frontend') {
+                    steps {
+                        withCredentials([
+                            usernamePassword(
+                                credentialsId: 'dockerhub-credentials',
+                                usernameVariable: 'DOCKERHUB_USER',
+                                passwordVariable: 'DOCKERHUB_TOKEN'
+                            )
+                        ]) {
                             sh '''
                                 set +x
-                                export SONAR_TOKEN="$SONAR_AUTH_TOKEN"
+                                export DOCKER_CONFIG="$(mktemp -d)"
+                                trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
-                                "$SCANNER_HOME/bin/sonar-scanner" \
-                                    -Dproject.settings=sonar-project-frontend.properties \
-                                    -Dsonar.projectVersion=0 \
-                                    -Dsonar.scm.revision="$SOURCE_REVISION" \
-                                    -Dsonar.scanner.autoconfig.enabled=false
+                                printf '%s' "$DOCKERHUB_TOKEN" |
+                                    docker login \
+                                        --username "$DOCKERHUB_USER" \
+                                        --password-stdin
+
+                                docker tag \
+                                    "$FRONTEND_IMAGE:$SOURCE_REVISION" \
+                                    "$FRONTEND_REPOSITORY:$SOURCE_REVISION"
+
+                                docker push "$FRONTEND_REPOSITORY:$SOURCE_REVISION"
+
+                                docker tag \
+                                    "$FRONTEND_REPOSITORY:$SOURCE_REVISION" \
+                                    "$FRONTEND_REPOSITORY:latest"
+
+                                docker push "$FRONTEND_REPOSITORY:latest"
                             '''
                         }
                     }
@@ -142,74 +225,169 @@ pipeline {
             }
         }
 
-        stage('Quality Gate frontend') {
+        stage('Deploiement Kubernetes frontend-app') {
+            when {
+                expression { params.DEPLOY_ONLY == true }
+            }
+
             steps {
-                timeout(time: 5, unit: 'MINUTES') {
-                    waitForQualityGate(
-                        abortPipeline: true,
-                        credentialsId: 'sonarqube-frontend-token'
-                    )
+                timeout(time: 12, unit: 'MINUTES') {
+                    withCredentials([
+                        file(
+                            credentialsId: 'kubeconfig-devops',
+                            variable: 'KUBECONFIG'
+                        )
+                    ]) {
+                        sh '''
+                            set +x
+                            set -eu
+
+                            identite="$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}')"
+                            test "$identite" = 'jenkins-devops'
+
+                            kubectl auth can-i patch deployments.apps -n devops
+
+                            rendu_dir="$(mktemp -d)"
+                            trap 'rm -rf "$rendu_dir"' EXIT
+
+                            kubectl set image --local \
+                                -f k8s-app/08-frontend-deployment.yaml \
+                                frontend="$FRONTEND_REPOSITORY:$SOURCE_REVISION" \
+                                -o yaml > "$rendu_dir/deployment.yaml"
+
+                            kubectl apply --dry-run=server \
+                                -f k8s-app/09-frontend-service.yaml \
+                                -f "$rendu_dir/deployment.yaml"
+
+                            kubectl apply \
+                                -f k8s-app/09-frontend-service.yaml \
+                                -f "$rendu_dir/deployment.yaml"
+
+                            if ! kubectl rollout status deployment/frontend-app \
+                                -n devops --timeout=600s; then
+                                kubectl get pods -n devops -l app=frontend-app -o wide || true
+                                kubectl describe deployment/frontend-app -n devops || true
+                                kubectl get events -n devops \
+                                    --sort-by=.metadata.creationTimestamp || true
+                                kubectl logs -n devops deployment/frontend-app \
+                                    -c frontend --all-pods=true --tail=80 || true
+                                exit 1
+                            fi
+
+                            image_deployee="$(kubectl get deployment frontend-app \
+                                -n devops \
+                                -o jsonpath='{.spec.template.spec.containers[?(@.name=="frontend")].image}')"
+
+                            test "$image_deployee" = "$FRONTEND_REPOSITORY:$SOURCE_REVISION"
+                            echo "Image deployee : $image_deployee"
+
+                            kubectl get pods,services -n devops -l app=frontend-app
+                        '''
+                    }
                 }
             }
         }
 
-        stage('Archivage frontend') {
-            steps {
-                archiveArtifacts(
-                    artifacts: 'frontend/dist/frontend/browser/**',
-                    fingerprint: true
-                )
+        stage('Verification Kubernetes frontend-app') {
+            when {
+                expression { params.DEPLOY_ONLY == true }
             }
-        }
 
-        stage('Docker Build frontend') {
             steps {
-                sh '''
-                    docker build \
-                        -t "$FRONTEND_IMAGE:$SOURCE_REVISION" \
-                        frontend
-                '''
-            }
-        }
+                timeout(time: 3, unit: 'MINUTES') {
+                    withCredentials([
+                        file(
+                            credentialsId: 'kubeconfig-devops',
+                            variable: 'KUBECONFIG'
+                        )
+                    ]) {
+                        sh '''
+                            set +x
+                            set -eu
 
-        stage('Docker Push frontend') {
-            steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'dockerhub-credentials',
-                        usernameVariable: 'DOCKERHUB_USER',
-                        passwordVariable: 'DOCKERHUB_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        set +x
-                        export DOCKER_CONFIG="$(mktemp -d)"
-                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                            controle_dir="$(mktemp -d)"
 
-                        printf '%s' "$DOCKERHUB_TOKEN" |
-                            docker login \
-                                --username "$DOCKERHUB_USER" \
-                                --password-stdin
+                            kubectl port-forward \
+                                -n devops \
+                                --address=127.0.0.1 \
+                                service/frontend-app :8083 \
+                                > "$controle_dir/port-forward.log" 2>&1 &
 
-                        docker tag \
-                            "$FRONTEND_IMAGE:$SOURCE_REVISION" \
-                            "$FRONTEND_REPOSITORY:$SOURCE_REVISION"
+                            forward_pid=$!
+                            trap 'kill "$forward_pid" 2>/dev/null || true; rm -rf "$controle_dir"' EXIT
 
-                        docker push "$FRONTEND_REPOSITORY:$SOURCE_REVISION"
+                            port_local=''
+                            tentative=0
 
-                        docker tag \
-                            "$FRONTEND_REPOSITORY:$SOURCE_REVISION" \
-                            "$FRONTEND_REPOSITORY:latest"
+                            while [ -z "$port_local" ]; do
+                                if ! kill -0 "$forward_pid" 2>/dev/null; then
+                                    cat "$controle_dir/port-forward.log"
+                                    exit 1
+                                fi
 
-                        docker push "$FRONTEND_REPOSITORY:latest"
-                    '''
+                                port_local="$(awk '
+                                    /^Forwarding from 127[.]0[.]0[.]1:/ {
+                                        split($3, adresse, ":")
+                                        print adresse[2]
+                                        exit
+                                    }
+                                ' "$controle_dir/port-forward.log")"
+
+                                tentative=$((tentative + 1))
+
+                                if [ "$tentative" -ge 30 ] && [ -z "$port_local" ]; then
+                                    cat "$controle_dir/port-forward.log"
+                                    echo "Ouverture du port de verification impossible."
+                                    exit 1
+                                fi
+
+                                if [ -z "$port_local" ]; then
+                                    sleep 1
+                                fi
+                            done
+
+                            for chemin in / /equipes; do
+                                curl -fsS \
+                                    --connect-timeout 3 \
+                                    --max-time 15 \
+                                    "http://127.0.0.1:$port_local$chemin" \
+                                    -o "$controle_dir/page.html"
+
+                                grep -q '<app-root' "$controle_dir/page.html"
+                            done
+
+                            type_reponse="$(curl -fsS \
+                                --connect-timeout 3 \
+                                --max-time 15 \
+                                --retry 5 \
+                                --retry-delay 2 \
+                                --retry-connrefused \
+                                -o "$controle_dir/api.json" \
+                                -w '%{content_type}' \
+                                "http://127.0.0.1:$port_local/api/entreprise/all")"
+
+                            case "$type_reponse" in
+                                application/json*) ;;
+                                *)
+                                    echo "Reponse API inattendue : $type_reponse"
+                                    exit 1
+                                    ;;
+                            esac
+
+                            test -s "$controle_dir/api.json"
+                            echo "Frontend, routage Angular et API Kubernetes accessibles."
+
+                            kubectl logs -n devops deployment/frontend-app \
+                                -c frontend --all-pods=true --tail=40
+                        '''
+                    }
                 }
             }
         }
 
         /*
          * Ancien déploiement Docker direct, conservé pour le rendu.
-         * Le déploiement Kubernetes sera ajouté dans le lot dédié.
+         * Le déploiement actif est désormais assuré par Kubernetes.
          *
         stage('Deploiement frontend-app') {
             steps {
@@ -233,7 +411,13 @@ pipeline {
 
     post {
         success {
-            echo 'Frontend validé et image publiée sur Docker Hub.'
+            script {
+                if (params.DEPLOY_ONLY) {
+                    echo 'Frontend deploye et verifie dans Kubernetes.'
+                } else {
+                    echo 'Frontend valide et image publiee. Le pipeline principal autorisera ensuite le CD.'
+                }
+            }
         }
 
         failure {

@@ -1,0 +1,203 @@
+pipeline {
+    agent any
+
+    tools {
+        jdk 'JAVA_HOME'
+        nodejs 'NodeJS-24'
+    }
+
+    options {
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+        timestamps()
+    }
+
+    parameters {
+        string(
+            name: 'SOURCE_COMMIT',
+            defaultValue: '',
+            description: 'SHA Git transmis par le pipeline backend. Vide : révision du checkout SCM.'
+        )
+    }
+
+    environment {
+        FRONTEND_IMAGE = 'frontend-app'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+
+                script {
+                    def requestedCommit =
+                        params.SOURCE_COMMIT?.trim() ?: ''
+
+                    if (requestedCommit) {
+                        if (!(requestedCommit ==~ /[0-9a-f]{40}/)) {
+                            error('SOURCE_COMMIT doit être un SHA Git complet de 40 caractères.')
+                        }
+
+                        withEnv(["REQUESTED_COMMIT=${requestedCommit}"]) {
+                            sh '''
+                                git checkout --detach "$REQUESTED_COMMIT"
+                            '''
+                        }
+                    }
+
+                    env.SOURCE_REVISION = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
+
+                    if (requestedCommit &&
+                        env.SOURCE_REVISION != requestedCommit) {
+                        error('La révision récupérée ne correspond pas au commit demandé.')
+                    }
+
+                    currentBuild.description =
+                        "Frontend — ${env.SOURCE_REVISION.take(12)}"
+
+                    echo "Commit analysé : ${env.SOURCE_REVISION}"
+                }
+            }
+        }
+
+        stage('Installation frontend') {
+            steps {
+                dir('frontend') {
+                    sh '''
+                        node --version
+                        npm --version
+                        npm ci
+                    '''
+                }
+            }
+        }
+
+        stage('Tests frontend') {
+            steps {
+                dir('frontend') {
+                    sh 'npm run test:ci'
+                }
+            }
+        }
+
+        stage('Build frontend') {
+            steps {
+                dir('frontend') {
+                    sh 'npm run build'
+                }
+
+                sh '''
+                    test -s frontend/dist/frontend/browser/index.html || {
+                        echo "Build Angular absent ou vide"
+                        exit 1
+                    }
+                '''
+            }
+        }
+
+        stage('Rapport de couverture') {
+            steps {
+                sh '''
+                    test -s frontend/coverage/frontend/lcov.info || {
+                        echo "Rapport LCOV absent ou vide"
+                        exit 1
+                    }
+                '''
+
+                archiveArtifacts(
+                    artifacts: 'frontend/coverage/frontend/lcov.info',
+                    fingerprint: true
+                )
+            }
+        }
+
+        stage('SonarQube frontend') {
+            steps {
+                script {
+                    def scannerHome = tool 'SonarScanner'
+
+                    withEnv(["SCANNER_HOME=${scannerHome}"]) {
+                        withSonarQubeEnv(
+                            installationName: 'SonarQube',
+                            credentialsId: 'sonarqube-frontend-token'
+                        ) {
+                            sh '''
+                                set +x
+                                export SONAR_TOKEN="$SONAR_AUTH_TOKEN"
+
+                                "$SCANNER_HOME/bin/sonar-scanner" \
+                                    -Dproject.settings=sonar-project-frontend.properties \
+                                    -Dsonar.projectVersion=0 \
+                                    -Dsonar.scm.revision="$SOURCE_REVISION" \
+                                    -Dsonar.scanner.autoconfig.enabled=false
+                            '''
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate frontend') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate(
+                        abortPipeline: true,
+                        credentialsId: 'sonarqube-frontend-token'
+                    )
+                }
+            }
+        }
+
+        stage('Archivage frontend') {
+            steps {
+                archiveArtifacts(
+                    artifacts: 'frontend/dist/frontend/browser/**',
+                    fingerprint: true
+                )
+            }
+        }
+
+        stage('Docker Build frontend') {
+            steps {
+                sh '''
+                    docker build \
+                        -t "$FRONTEND_IMAGE:$SOURCE_REVISION" \
+                        frontend
+                '''
+            }
+        }
+
+        /*
+         * Ancien déploiement Docker direct, conservé pour le rendu.
+         * Le déploiement Kubernetes sera ajouté dans le lot dédié.
+         *
+        stage('Deploiement frontend-app') {
+            steps {
+                sh '''
+                    if docker container inspect frontend-app >/dev/null 2>&1; then
+                        docker stop frontend-app
+                        docker rm frontend-app
+                    fi
+
+                    docker run -d \
+                        --name frontend-app \
+                        --network devops-network \
+                        --restart unless-stopped \
+                        -p 8083:8083 \
+                        frontend-app:latest
+                '''
+            }
+        }
+        */
+    }
+
+    post {
+        failure {
+            echo 'Pipeline frontend en échec : consulter la première étape en erreur.'
+        }
+    }
+}
